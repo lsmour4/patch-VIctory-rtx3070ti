@@ -1,4 +1,4 @@
-# Kit de Patch Reutilizável — VIctory para Ryzen 7 5700X + RTX 3070 Ti (8 GB)
+# Patch Reutilizável — VIctory para Ryzen 7 5700X + RTX 3070 Ti (8 GB)
 
 > 🌐 **Idioma:** Português | [English (README_EN.md)](./README_EN.md)
 
