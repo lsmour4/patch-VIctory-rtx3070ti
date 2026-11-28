@@ -1,5 +1,7 @@
 # Kit de Patch Reutilizável — VIctory para Ryzen 7 5700X + RTX 3070 Ti (8 GB)
 
+> 🌐 **Idioma:** Português | [English (README_EN.md)](./README_EN.md)
+
 Este repositório contém um **patch reutilizável em 2 camadas** para aplicar todas as otimizações descobertas e validadas empiricamente no **VIctory** (GTA VI Xbox Series X/S no Windows) para o conjunto **AMD Ryzen 7 5700X (8C/16T Zen 3) + NVIDIA GeForce RTX 3070 Ti (8 GB VRAM) + 32 GB RAM + SSD**.
 
 > **Status:** validado sobre a base `VIctory-NVIDIA-2026.11.28.03` (commit `6834708`).
