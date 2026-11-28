@@ -1,0 +1,677 @@
+diff --git a/.cargo/config.toml b/.cargo/config.toml
+index 9741f11..7e0fda5 100644
+--- a/.cargo/config.toml
++++ b/.cargo/config.toml
+@@ -1,2 +1,5 @@
+ [alias]
+ xtask = "run --quiet --package xtask --"
++
++[target.x86_64-pc-windows-msvc]
++rustflags = ["-C", "target-cpu=znver3"]
+diff --git a/Cargo.toml b/Cargo.toml
+index 4e21b69..52343c1 100644
+--- a/Cargo.toml
++++ b/Cargo.toml
+@@ -71,9 +71,13 @@ opt-level = 2
+ 
+ [profile.release]
+ debug = "line-tables-only"
++lto = "thin"
++codegen-units = 1
+ 
+ # The development build: release code generation plus the `diagnostics`
+ # feature (`cargo build --profile diag -p victory --features diagnostics`),
+ # kept in its own folder so it does not evict the plain release build.
+ [profile.diag]
+ inherits = "release"
++lto = false
++codegen-units = 16
+diff --git a/apps/victory/src/play.rs b/apps/victory/src/play.rs
+index 4451637..76cad12 100644
+--- a/apps/victory/src/play.rs
++++ b/apps/victory/src/play.rs
+@@ -55,7 +55,8 @@ const FSR_FILES: [&str; 2] = ["amd_fidelityfx_loader_dx12.dll", "amd_fidelityfx_
+ const SETTINGS: &[(&str, &str)] = &[
+     // Submission and copy machinery
+     ("VICTORY_THIN", "1"),
+-    ("VICTORY_JOIN_PARTS", "8"),
++    ("VICTORY_JOIN_PARTS", "16"),
++    ("VICTORY_JOIN_LISTS", "96"),
+     ("VICTORY_RELAY", "2"),
+     ("VICTORY_RELAY_COPY", "1"),
+     ("VICTORY_WIDE_BACK", "1"),
+@@ -69,10 +70,13 @@ const SETTINGS: &[(&str, &str)] = &[
+     ("VICTORY_UPLOAD_AHEAD", "1"),
+     ("VICTORY_SHOW_AFTER", "1"),
+     ("VICTORY_MAP_THREADS", "1"),
++    ("VICTORY_WIDE_THREADS", "4"),
++    ("VICTORY_LAND_THREADS", "4"),
++    ("VICTORY_LAND_SKIP", "1"),
+     // A frame's texture passes within 8 ms together; helpers woken at each submission's start
+     // (foxhound 0.2.0-pre.4, from its PR #13; its launcher sets 8 and 1)
+     ("VICTORY_TEXSPK_PASS_MS", "8"),
+-    ("VICTORY_PASSES_HOT", "1"),
++    ("VICTORY_PASSES_HOT", "0"),
+     // The layer's threads a frame waits for, above normal priority (foxhound: cutscene worst second 74.8 -> 63.8 ms)
+     ("VICTORY_HELPER_PRIORITY", "1"),
+     // Shader writes into big write-combined copies stay on the card
+@@ -92,6 +96,7 @@ const SETTINGS: &[(&str, &str)] = &[
+     ("VICTORY_POOL_SMALL", "0"),
+     ("VICTORY_TABLED_REREAD", "1"),
+     ("VICTORY_QUEUE_HOST_TEXTURES", "0"),
++    ("VICTORY_MIP_BIAS", "1"),
+     // Descriptor heaps' records
+     ("VICTORY_HEAP_SYNC_FIRST", "1"),
+     ("VICTORY_SYNC_IN_PLACE", "1"),
+@@ -135,6 +140,7 @@ const KEPT: &[&str] = &[
+     "VICTORY_STREAMLINE_DIR",
+     "VICTORY_FIDELITYFX_DIR",
+     "VICTORY_LOG",
++    "VICTORY_WARM_JOBS",
+ ];
+ 
+ const FG_TYPES: [&str; 3] = ["auto", "dlss", "fsr"];
+@@ -209,16 +215,24 @@ pub(crate) fn explain_preload() {
+ 
+ /// Runs `victory preload` over the title's folder with this start's settings
+ /// (the translations depend on them), then lets the start go on, whatever came of it.
++fn default_warm_jobs(parallelism: Option<usize>) -> usize {
++    parallelism.map_or(4, |n| n.saturating_sub(2).max(1))
++}
++
+ pub(crate) fn preload(exe: &Path) {
++    let warm_jobs = default_warm_jobs(std::thread::available_parallelism().ok().map(|n| n.get()));
+     let folder = exe.parent().map(Path::to_path_buf).unwrap_or_default();
+     let began = std::time::Instant::now();
+     let done = std::env::current_exe().and_then(|program| {
+-        std::process::Command::new(program)
+-            .arg("preload")
++        let mut cmd = std::process::Command::new(program);
++        cmd.arg("preload")
+             .arg(&folder)
+             // Its own lines in this window; the start's log is the title's.
+-            .env_remove("VICTORY_LOG_FILE")
+-            .status()
++            .env_remove("VICTORY_LOG_FILE");
++        if std::env::var_os("VICTORY_WARM_JOBS").is_none_or(|v| v.is_empty()) {
++            cmd.env("VICTORY_WARM_JOBS", warm_jobs.to_string());
++        }
++        cmd.status()
+     });
+     let minutes = began.elapsed().as_secs_f64() / 60.0;
+     match done {
+@@ -329,6 +343,8 @@ fn settings(o: &Play, menu: &[(String, String)], streamline: Option<&Path>) -> (
+             "1080to1440" => set("VICTORY_RENDER_1080P", "1"),
+             _ => {}
+         }
++    } else {
++        set("VICTORY_CARD_ROOM_FOR_TARGETS_MB", "1280");
+     }
+     let (mut dlss_on, mut framegen_x) = (false, None);
+     if dlss != "off"
+@@ -349,7 +365,7 @@ fn settings(o: &Play, menu: &[(String, String)], streamline: Option<&Path>) -> (
+             // Frame generation takes 1.5 to 2 GB of the card's memory, which the layer
+             // otherwise fills with textures: on from the start it is left a fifth of the
+             // budget; ready but off, a little less is held back.
+-            set("VICTORY_TEXTURE_ROOM_PERCENT", if framegen { "80" } else { "86" });
++            set("VICTORY_TEXTURE_ROOM_PERCENT", if framegen { "85" } else { "88" });
+         }
+     }
+     // AMD FSR 3 frame generation, made ready as DLSS frame generation is: auto, the layer uses
+@@ -367,7 +383,7 @@ fn settings(o: &Play, menu: &[(String, String)], streamline: Option<&Path>) -> (
+         let x = *framegen_x.get_or_insert(if framegen { times } else { 0 });
+         set("VICTORY_FRAMEGEN_X", &x.to_string());
+         if !s.contains_key("VICTORY_TEXTURE_ROOM_PERCENT") {
+-            s.insert("VICTORY_TEXTURE_ROOM_PERCENT".to_owned(), if framegen { "80" } else { "86" }.to_owned());
++            s.insert("VICTORY_TEXTURE_ROOM_PERCENT".to_owned(), if framegen { "85" } else { "88" }.to_owned());
+         }
+     }
+     let mut set = |k: &str, v: &str| drop(s.insert(k.to_owned(), v.to_owned()));
+@@ -1077,7 +1093,7 @@ mod tests {
+         let (s, _) = settings(&o, &[], Some(dir));
+         let get = |k: &str| s.get(k).map(String::as_str);
+         assert_eq!((get("VICTORY_FRAMEGEN"), get("VICTORY_FRAMEGEN_X")), (Some("1"), Some("0")));
+-        assert_eq!(get("VICTORY_TEXTURE_ROOM_PERCENT"), Some("86"));
++        assert_eq!(get("VICTORY_TEXTURE_ROOM_PERCENT"), Some("88"));
+         assert_eq!(get("VICTORY_FRAME_INTERVAL_US"), Some("1000"));
+         assert_eq!((get("VICTORY_MENU_DLSS"), get("VICTORY_MENU_FRAMEGEN")), (Some("quality"), Some("0")));
+         assert_eq!((get("VICTORY_MENU_CONSOLE"), get("VICTORY_MENU_FPS")), (Some("series-x"), Some("1000")));
+@@ -1130,7 +1146,7 @@ mod tests {
+         // the Series S profile has no picture size of its own
+         assert_eq!(get("VICTORY_NATIVE_1440P"), None);
+         assert_eq!((get("VICTORY_DLSS_MODE"), get("VICTORY_FRAMEGEN_X")), (Some("performance"), Some("6")));
+-        assert_eq!(get("VICTORY_TEXTURE_ROOM_PERCENT"), Some("80"));
++        assert_eq!(get("VICTORY_TEXTURE_ROOM_PERCENT"), Some("85"));
+         assert_eq!(get("VICTORY_FRAME_INTERVAL_US"), Some("16667"));
+         // a switch with a value is set, an empty one unset; the menu's own choices are not switches
+         assert_eq!((get("VICTORY_AMBIENT"), get("VICTORY_EARLY_DEPTH")), (Some("0.5"), None));
+diff --git a/apps/victory/src/warm.rs b/apps/victory/src/warm.rs
+index 6d3ee9f..d913536 100644
+--- a/apps/victory/src/warm.rs
++++ b/apps/victory/src/warm.rs
+@@ -26,6 +26,20 @@ fn folder() -> Result<PathBuf> {
+     Ok(cfg.cache_subdir("shaders")?.with_file_name("pipelines"))
+ }
+ 
++fn parse_warm_jobs(raw: Option<&str>) -> Option<usize> {
++    raw.and_then(|v| v.trim().parse::<usize>().ok())
++}
++
++fn env_warm_jobs() -> Option<usize> {
++    parse_warm_jobs(std::env::var("VICTORY_WARM_JOBS").ok().as_deref())
++}
++
++fn resolve_jobs(jobs: Option<usize>, env_jobs: Option<usize>, cores: usize) -> usize {
++    jobs.or(env_jobs.map(|n| n.clamp(1, 64)))
++        .unwrap_or(cores.saturating_mul(2) / 3)
++        .max(1)
++}
++
+ pub fn run(jobs: Option<usize>, limit: Option<usize>, again: bool, used: bool, these: Option<String>) -> Result<()> {
+     let dir = folder()?;
+     if let Some(these) = these {
+@@ -76,7 +90,7 @@ pub fn run(jobs: Option<usize>, limit: Option<usize>, again: bool, used: bool, t
+     all.sort_by_key(|&n| (!early.contains(keys[n].as_str()), &keys[n]));
+     all.truncate(limit.unwrap_or(usize::MAX));
+     let cores = std::thread::available_parallelism().map_or(4, |n| n.get());
+-    let jobs = jobs.unwrap_or(cores * 2 / 3).max(1);
++    let jobs = resolve_jobs(jobs, env_warm_jobs(), cores);
+     println!(
+         "{} pipelines known, {} made before ({fingerprint}, on {card}), {} bad; {} to make, {jobs} processes",
+         keys.len(),
+@@ -174,7 +188,8 @@ pub fn into_library(jobs: Option<usize>) -> Result<()> {
+         })
+         .collect();
+     all.sort_by_key(|&n| (!early.contains(keys[n].as_str()), &keys[n]));
+-    let threads = jobs.unwrap_or_else(|| std::thread::available_parallelism().map_or(4, |n| n.get()) * 2 / 3).max(1);
++    let cores = std::thread::available_parallelism().map_or(4, |n| n.get());
++    let threads = resolve_jobs(jobs, env_warm_jobs(), cores);
+     println!("into the pipeline library: {} pipelines (loading and slow ones), {threads} threads", all.len());
+     let began = Instant::now();
+     let (count, made) = (AtomicUsize::new(0), AtomicUsize::new(0));
+diff --git a/apps/victory/tests/build_config.rs b/apps/victory/tests/build_config.rs
+new file mode 100644
+index 0000000..02d1e32
+--- /dev/null
++++ b/apps/victory/tests/build_config.rs
+@@ -0,0 +1,78 @@
++use std::path::PathBuf;
++
++fn repo_root() -> PathBuf {
++    PathBuf::from(env!("CARGO_MANIFEST_DIR"))
++        .parent()
++        .and_then(|p| p.parent())
++        .expect("workspace root")
++        .to_path_buf()
++}
++
++fn section_entries(toml_text: &str, section: &str) -> Vec<(String, String)> {
++    let target_header = format!("[{section}]");
++    let mut in_section = false;
++    let mut out = Vec::new();
++    for raw in toml_text.lines() {
++        let line = raw.split('#').next().unwrap_or("").trim();
++        if line.is_empty() {
++            continue;
++        }
++        if line.starts_with('[') && line.ends_with(']') {
++            in_section = line == target_header;
++            continue;
++        }
++        if in_section && let Some((k, v)) = line.split_once('=') {
++            out.push((k.trim().to_owned(), v.trim().to_owned()));
++        }
++    }
++    out
++}
++
++fn get_entry<'a>(entries: &'a [(String, String)], key: &str) -> Option<&'a str> {
++    entries.iter().find(|(k, _)| k == key).map(|(_, v)| v.as_str())
++}
++
++#[test]
++fn release_profile_enables_thin_lto_and_single_cgu() {
++    let cargo_toml = std::fs::read_to_string(repo_root().join("Cargo.toml")).expect("read Cargo.toml");
++    let release = section_entries(&cargo_toml, "profile.release");
++    assert_eq!(get_entry(&release, "debug"), Some("\"line-tables-only\""));
++    assert_eq!(get_entry(&release, "lto"), Some("\"thin\""));
++    assert_eq!(get_entry(&release, "codegen-units"), Some("1"));
++}
++
++#[test]
++fn diag_profile_overrides_lto_and_cgus_for_fast_iteration() {
++    let cargo_toml = std::fs::read_to_string(repo_root().join("Cargo.toml")).expect("read Cargo.toml");
++    let diag = section_entries(&cargo_toml, "profile.diag");
++    assert_eq!(get_entry(&diag, "inherits"), Some("\"release\""));
++    assert_eq!(get_entry(&diag, "lto"), Some("false"));
++    assert_eq!(get_entry(&diag, "codegen-units"), Some("16"));
++}
++
++#[test]
++fn cargo_config_preserves_xtask_alias_and_targets_znver3() {
++    let config_toml =
++        std::fs::read_to_string(repo_root().join(".cargo").join("config.toml")).expect("read .cargo/config.toml");
++    let alias = section_entries(&config_toml, "alias");
++    assert_eq!(get_entry(&alias, "xtask"), Some("\"run --quiet --package xtask --\""));
++
++    let msvc = section_entries(&config_toml, "target.x86_64-pc-windows-msvc");
++    assert_eq!(get_entry(&msvc, "rustflags"), Some("[\"-C\", \"target-cpu=znver3\"]"));
++
++    if cfg!(all(target_arch = "x86_64", target_os = "windows", target_env = "msvc"))
++        && std::env::var_os("RUSTFLAGS").is_none()
++    {
++        for (feature, enabled) in [
++            ("avx2", cfg!(target_feature = "avx2")),
++            ("bmi2", cfg!(target_feature = "bmi2")),
++            ("fma", cfg!(target_feature = "fma")),
++            ("lzcnt", cfg!(target_feature = "lzcnt")),
++        ] {
++            assert!(
++                enabled,
++                "znver3 ISA extension `{feature}` must be active under .cargo/config.toml"
++            );
++        }
++    }
++}
+diff --git a/crates/victory-gpu/src/cores.rs b/crates/victory-gpu/src/cores.rs
+index b0a6e13..6cdc3bd 100644
+--- a/crates/victory-gpu/src/cores.rs
++++ b/crates/victory-gpu/src/cores.rs
+@@ -76,11 +76,13 @@ pub(crate) fn keep_many_on_fast_cores(what: &str) {
+ /// 2026-11-26) had such threads woken and not running yet for 4-11 ms of its
+ /// chain: the listing threads up to 5.4 ms at a time, while the title's own
+ /// workers held every processor.
++fn parse_helper_priority(raw: Option<&str>) -> Option<i32> {
++    raw.and_then(|v| v.trim().parse::<i32>().ok()).map(|p| p.clamp(-2, 2))
++}
++
+ fn helper_priority() -> Option<i32> {
+     static PRIORITY: std::sync::OnceLock<Option<i32>> = std::sync::OnceLock::new();
+-    *PRIORITY.get_or_init(|| {
+-        std::env::var("VICTORY_HELPER_PRIORITY").ok().and_then(|v| v.trim().parse::<i32>().ok()).map(|p| p.clamp(-2, 2))
+-    })
++    *PRIORITY.get_or_init(|| parse_helper_priority(std::env::var("VICTORY_HELPER_PRIORITY").ok().as_deref()))
+ }
+ 
+ fn ask(what: &str, from: u32) {
+diff --git a/crates/victory-gpu/src/descriptor/host.rs b/crates/victory-gpu/src/descriptor/host.rs
+index d331dd4..2d312e8 100644
+--- a/crates/victory-gpu/src/descriptor/host.rs
++++ b/crates/victory-gpu/src/descriptor/host.rs
+@@ -5019,7 +5019,9 @@ fn make_twinned(
+                 if copy.base > 0
+                     && let Some(desc) = &mut desc
+                 {
+-                    from_base(desc, copy.base);
++                    // SAFETY: a live resource.
++                    let own = unsafe { texture.GetDesc() };
++                    from_base(desc, copy.base, u32::from(own.MipLevels));
+                 }
+                 // SAFETY: a live texture and a slot of our heap.
+                 unsafe {
+@@ -5161,18 +5163,30 @@ fn make_twinned(
+ /// The view `desc` of a texture, of a host copy of its levels from `base`
+ /// on (`crate::resource::held_only`). What it shows of larger ones, if any,
+ /// is left out.
+-fn from_base(desc: &mut D3D12_SHADER_RESOURCE_VIEW_DESC, base: u32) {
+-    if desc.ViewDimension != D3D12_SRV_DIMENSION_TEXTURE2D {
+-        return;
+-    }
+-    // SAFETY: the member its dimension says.
+-    let t = unsafe { &mut desc.Anonymous.Texture2D };
+-    let lost = base.saturating_sub(t.MostDetailedMip);
+-    t.MostDetailedMip = t.MostDetailedMip.saturating_sub(base);
+-    if t.MipLevels != u32::MAX {
+-        t.MipLevels = t.MipLevels.saturating_sub(lost).max(1);
++fn from_base(desc: &mut D3D12_SHADER_RESOURCE_VIEW_DESC, base: u32, own_mips: u32) {
++    let own_mips = own_mips.max(1);
++    let adjust = |most: &mut u32, levels: &mut u32, clamp: &mut f32| {
++        let lost = base.saturating_sub(*most);
++        *most = most.saturating_sub(base).min(own_mips - 1);
++        let max_levels = own_mips - *most;
++        if *levels != u32::MAX {
++            *levels = levels.saturating_sub(lost).clamp(1, max_levels);
++        }
++        *clamp = (*clamp - base as f32).max(0.0);
++    };
++    match desc.ViewDimension {
++        D3D12_SRV_DIMENSION_TEXTURE2D => {
++            // SAFETY: matches ViewDimension.
++            let t = unsafe { &mut desc.Anonymous.Texture2D };
++            adjust(&mut t.MostDetailedMip, &mut t.MipLevels, &mut t.ResourceMinLODClamp);
++        }
++        D3D12_SRV_DIMENSION_TEXTURE2DARRAY => {
++            // SAFETY: matches ViewDimension.
++            let t = unsafe { &mut desc.Anonymous.Texture2DArray };
++            adjust(&mut t.MostDetailedMip, &mut t.MipLevels, &mut t.ResourceMinLODClamp);
++        }
++        _ => {}
+     }
+-    t.ResourceMinLODClamp = (t.ResourceMinLODClamp - base as f32).max(0.0);
+ }
+ 
+ /// Writes of a slot with another view of the placed texture it showed,
+@@ -5796,7 +5810,7 @@ mod tests {
+         let view = |first, levels, clamp| {
+             let mut desc = srv_desc(&[98, 4, 5768, 0, first, levels, 0, 0, 0, 0]);
+             desc.Anonymous.Texture2D.ResourceMinLODClamp = clamp;
+-            from_base(&mut desc, 3);
++            from_base(&mut desc, 3, 6);
+             // SAFETY: the member its dimension says.
+             let t = unsafe { desc.Anonymous.Texture2D };
+             (t.MostDetailedMip, t.MipLevels, t.ResourceMinLODClamp)
+diff --git a/crates/victory-gpu/src/resource.rs b/crates/victory-gpu/src/resource.rs
+index 597ede5..ee63dd3 100644
+--- a/crates/victory-gpu/src/resource.rs
++++ b/crates/victory-gpu/src/resource.rs
+@@ -1355,8 +1355,40 @@ pub(crate) fn read_from(layout: &victory_formats::texture::Layout, first: u32) -
+ /// host can have as a texture's level 0 ([`read_from`]; block-compressed
+ /// formats in whole blocks).
+ #[cfg(windows)]
+-fn base_level(desc: &ResourceDesc, first: u32) -> u32 {
++fn parse_mip_bias(raw: Option<&str>) -> u32 {
++    raw.and_then(|v| v.trim().parse::<u32>().ok())
++        .map_or(0, |b| b.min(4))
++}
++
++/// Minimum mip level kept on the card for large (`>= 2048` on either side,
++/// `>= 4` mips) placed 2D textures the title fills (`VICTORY_MIP_BIAS`, 0 to 4;
++/// 0: off).
++#[cfg(windows)]
++pub(crate) fn mip_bias() -> u32 {
++    static BIAS: std::sync::OnceLock<u32> = std::sync::OnceLock::new();
++    *BIAS.get_or_init(|| parse_mip_bias(std::env::var("VICTORY_MIP_BIAS").ok().as_deref()))
++}
++
++#[cfg(windows)]
++pub(crate) fn biased_first_for(desc: &ResourceDesc, first: u32, bias: u32) -> u32 {
++    const TEXTURE_2D: u32 = 3;
++    if bias == 0
++        || !fills(desc)
++        || desc.dimension != TEXTURE_2D
++        || desc.depth_or_array_size != 1
++        || desc.mip_levels < 4
++        || desc.sample_count > 1
++        || (desc.width < 2048 && desc.height < 2048)
++    {
++        return first;
++    }
++    first.max(bias.min(u32::from(desc.mip_levels) - 1))
++}
++
++#[cfg(windows)]
++fn base_level_for(desc: &ResourceDesc, first: u32, bias: u32) -> u32 {
+     const TEXTURE_2D: u32 = 3;
++    let first = biased_first_for(desc, first, bias);
+     if first == 0
+         || !fills(desc)
+         || desc.dimension != TEXTURE_2D
+@@ -1382,12 +1414,53 @@ fn base_level(desc: &ResourceDesc, first: u32) -> u32 {
+     base
+ }
+ 
++#[cfg(windows)]
++fn base_level(desc: &ResourceDesc, first: u32) -> u32 {
++    base_level_for(desc, first, mip_bias())
++}
++
++#[cfg(windows)]
++fn hosted_base_for(desc: &ResourceDesc, wanted: u32, viewed: u32, bias: u32) -> u32 {
++    let first = wanted.min(viewed);
++    if first != u32::MAX {
++        base_level_for(desc, first, bias)
++    } else if bias > 0 {
++        base_level_for(desc, 0, bias)
++    } else {
++        0
++    }
++}
++
++#[cfg(windows)]
++fn placed_bytes_from_for(desc: &[u32; 14], first: u32, bias: u32) -> Option<u64> {
++    let whole = placed_bytes(desc)?;
++    if first == 0 && bias == 0 {
++        return Some(whole);
++    }
++    // SAFETY: 56 bytes in the description's layout.
++    let d = unsafe { desc.as_ptr().cast::<ResourceDesc>().read_unaligned() };
++    let first = if first == 0 && bias > 0 {
++        base_level_for(&d, 0, bias)
++    } else {
++        biased_first_for(&d, first, bias)
++    };
++    if first == 0 {
++        return Some(whole);
++    }
++    let Some(t) = texture_layout(&d).filter(|t| t.planes.len() == 1) else {
++        return Some(whole);
++    };
++    let layout = &t.planes[0].layout;
++    Some(layout.bytes_from(read_from(layout, first)).min(whole))
++}
++
+ /// The bytes of title memory a placed texture with the resource description
+ /// `desc` is read from for a view that starts at level `first`; `None` as
+ /// [`placed_bytes`]. Remembered: asked for every slot that is looked at.
+ #[cfg(windows)]
+ pub(crate) fn placed_bytes_from(desc: &[u32; 14], first: u32) -> Option<u64> {
+-    if first == 0 || !held_only() {
++    let bias = mip_bias();
++    if !held_only() || (first == 0 && bias == 0) {
+         return placed_bytes(desc);
+     }
+     type Known = std::collections::HashMap<([u32; 14], u32), Option<u64>>;
+@@ -1396,14 +1469,7 @@ pub(crate) fn placed_bytes_from(desc: &[u32; 14], first: u32) -> Option<u64> {
+     }
+     KNOWN.with(|known| {
+         *known.borrow_mut().entry((*desc, first)).or_insert_with(|| {
+-            let whole = placed_bytes(desc)?;
+-            // SAFETY: 56 bytes in the description's layout.
+-            let d = unsafe { desc.as_ptr().cast::<ResourceDesc>().read_unaligned() };
+-            let Some(t) = texture_layout(&d).filter(|t| t.planes.len() == 1) else {
+-                return Some(whole);
+-            };
+-            let layout = &t.planes[0].layout;
+-            Some(layout.bytes_from(read_from(layout, first)).min(whole))
++            placed_bytes_from_for(desc, first, bias)
+         })
+     })
+ }
+@@ -1758,10 +1824,7 @@ fn hosted(this: This, make: bool) -> Option<Made> {
+         if shape_fits && r.host.placed.load(Relaxed) && held_only() && !is_aliased(this) {
+             let wanted = r.host.wanted.load(Relaxed);
+             let viewed = crate::descriptor::host::first_viewed(r.data() as u64).unwrap_or(u32::MAX);
+-            let first = wanted.min(viewed);
+-            if first != u32::MAX {
+-                base = base_level(&r.desc, first);
+-            }
++            base = hosted_base_for(&r.desc, wanted, viewed, mip_bias());
+         }
+         let texture = match texture {
+             Some(texture) => Some(texture),
+diff --git a/crates/victory-gpu/src/shadow.rs b/crates/victory-gpu/src/shadow.rs
+index 2ac83e4..2e9bd63 100644
+--- a/crates/victory-gpu/src/shadow.rs
++++ b/crates/victory-gpu/src/shadow.rs
+@@ -195,9 +195,12 @@ fn default_card_limits_mb(local_vram_budget: Option<u64>) -> (u64, u64) {
+         return (16, 512);
+     };
+     let budget_mb = budget_bytes >> 20;
++    const EIGHT_GIB_MB: u64 = 8 * 1024;
+     const TWELVE_GIB_MB: u64 = 12 * 1024;
+     const TWENTY_GIB_MB: u64 = 20 * 1024;
+-    if budget_mb <= TWELVE_GIB_MB {
++    if budget_mb <= EIGHT_GIB_MB {
++        (16, (budget_mb * 16 / 100).clamp(512, 1280))
++    } else if budget_mb <= TWELVE_GIB_MB {
+         (16, (budget_mb * 18 / 100).clamp(512, 2048))
+     } else if budget_mb < TWENTY_GIB_MB {
+         (4, 2048)
+@@ -5976,7 +5979,12 @@ mod window_tests {
+         // the budget, 512 to 2048 MiB.
+         assert_eq!(default_card_limits_mb(None), (16, 512));
+         assert_eq!(default_card_limits_mb(Some(2 * GIB)), (16, 512));
+-        assert_eq!(default_card_limits_mb(Some(8 * GIB)), (16, 1474));
++        assert_eq!(default_card_limits_mb(Some(4 * GIB)), (16, 655));
++        assert_eq!(default_card_limits_mb(Some(6169 * MIB)), (16, 987));
++        assert_eq!(default_card_limits_mb(Some(7249 * MIB)), (16, 1159));
++        assert_eq!(default_card_limits_mb(Some(8 * GIB)), (16, 1280));
++        assert_eq!(default_card_limits_mb(Some(8193 * MIB)), (16, 1474));
++        assert_eq!(default_card_limits_mb(Some(10 * GIB)), (16, 1843));
+         assert_eq!(default_card_limits_mb(Some(11229 * MIB)), (16, 2021));
+         assert_eq!(default_card_limits_mb(Some(12 * GIB)), (16, 2048));
+ 
+diff --git a/crates/victory-gpu/src/texture.rs b/crates/victory-gpu/src/texture.rs
+index 301b045..e8ac3d0 100644
+--- a/crates/victory-gpu/src/texture.rs
++++ b/crates/victory-gpu/src/texture.rs
+@@ -755,8 +755,17 @@ pub(crate) struct Digest(u128);
+ /// what lies there is another texture's. (After victory-amd 4436f8f1.)
+ /// Whether `list` has recorded [`upload_from`]'s upload of `resource`
+ /// from level `first` (or been asked to: see [`UPLOAD_STAGED`]).
++fn effective_upload_first(held_only: bool, first: u32, base: u32) -> u32 {
++    if held_only { first.max(base) } else { 0 }
++}
++
++fn upload_first_for(resource: This, first: u32) -> (bool, u32) {
++    let held = crate::resource::held_only();
++    let base = if held { crate::resource::made_copy(resource).map_or(0, |c| c.base) } else { 0 };
++    (held, effective_upload_first(held, first, base))
++}
+ pub(crate) fn upload_listed(list: &HostList, resource: This, first: u32) -> bool {
+-    let first = if crate::resource::held_only() { first } else { 0 };
++    let (_, first) = upload_first_for(resource, first);
+     list.used(upload_key(resource, first))
+ }
+ 
+@@ -773,7 +782,7 @@ thread_local! {
+ }
+ 
+ pub(crate) fn upload_from(list: &HostList, resource: This, first: u32) {
+-    let first = if crate::resource::held_only() { first } else { 0 };
++    let (held, mut first) = upload_first_for(resource, first);
+     let host_written = HOST_WRITTEN
+         .lock()
+         .unwrap_or_else(|e| e.into_inner())
+@@ -789,12 +798,19 @@ pub(crate) fn upload_from(list: &HostList, resource: This, first: u32) {
+     if !list.first_use(upload_key(resource, first)) {
+         return;
+     }
+-    if !list.first_use(resource as usize) && staged_from(resource) <= first {
++    let first_on_list = list.first_use(resource as usize);
++    if !first_on_list && staged_from(resource) <= first {
+         return;
+     }
+     let Some(copy) = crate::resource::host_copy(resource) else {
+         return;
+     };
++    if held && copy.base > first {
++        first = copy.base;
++        if !list.first_use(upload_key(resource, first)) || (!first_on_list && staged_from(resource) <= first) {
++            return;
++        }
++    }
+     let texture = &copy.texture;
+     ahead::listed(&copy);
+     let Some(staging) = staging(resource, &copy, first) else {
+@@ -1869,11 +1885,19 @@ pub(crate) fn unchanged(resource: This, first: u32) -> bool {
+ 
+ /// Where the levels from `first` on of a title texture are: address and
+ /// bytes.
++fn span_bytes_for(layout: &victory_formats::texture::Layout, first: u32, base: u32) -> u64 {
++    let from = crate::resource::read_from(layout, first)
++        .max(base)
++        .min(layout.mips.len().saturating_sub(1) as u32);
++    layout.bytes_from(from)
++}
++
+ pub(crate) fn title_span(resource: This, first: u32) -> Option<(u64, u64)> {
+     let (memory, desc) = crate::resource::texture_memory(resource)?;
+     let layout = crate::resource::texture_layout(&desc)?;
+     let layout = &layout.planes[0].layout;
+-    Some((memory as u64, layout.bytes_from(crate::resource::read_from(layout, first))))
++    let base = crate::resource::made_copy(resource).map_or(0, |c| c.base);
++    Some((memory as u64, span_bytes_for(layout, first, base)))
+ }
+ 
+ pub(crate) fn is_staged(resource: This) -> bool {
+diff --git a/scripts/play-foxhound.ps1 b/scripts/play-foxhound.ps1
+index 2d3ed3e..6520a68 100644
+--- a/scripts/play-foxhound.ps1
++++ b/scripts/play-foxhound.ps1
+@@ -73,17 +73,17 @@ if ($menu['VICTORY_MENU_FG_TYPE'] -in 'auto', 'dlss', 'fsr') { $FgType = $menu['
+ if ($menu['VICTORY_MENU_FPS'] -match '^\d+$' -and [int]$menu['VICTORY_MENU_FPS'] -ge 1 -and [int]$menu['VICTORY_MENU_FPS'] -le 1000) { $fpsWanted = [int]$menu['VICTORY_MENU_FPS'] }
+ $settings = @{
+     # Submission and copy machinery
+-    VICTORY_THIN = '1'; VICTORY_JOIN_PARTS = '8'; VICTORY_RELAY = '2'; VICTORY_RELAY_COPY = '1'; VICTORY_WIDE_BACK = '1'
++    VICTORY_THIN = '1'; VICTORY_JOIN_PARTS = '16'; VICTORY_JOIN_LISTS = '96'; VICTORY_RELAY = '2'; VICTORY_RELAY_COPY = '1'; VICTORY_WIDE_BACK = '1'
+     VICTORY_CARD_REHASH_RUNS = '1'; VICTORY_JOIN_COPIES = '1'; VICTORY_CARD_STEPS = '2'; VICTORY_CARD_AWAKE = '1'
+     VICTORY_CARD_BUFFERS_MIN_KB = '64'; VICTORY_INDIRECT_WINDOW = '1'; VICTORY_INDIRECT_BATCH = '2'
+-    VICTORY_UPLOAD_AHEAD = '1'; VICTORY_SHOW_AFTER = '1'; VICTORY_MAP_THREADS = '1'
++    VICTORY_UPLOAD_AHEAD = '1'; VICTORY_SHOW_AFTER = '1'; VICTORY_MAP_THREADS = '1'; VICTORY_PASSES_HOT = '0'; VICTORY_HELPER_PRIORITY = '1'; VICTORY_WIDE_THREADS = '4'; VICTORY_LAND_THREADS = '4'; VICTORY_LAND_SKIP = '1'
+     # Shader writes into big write-combined copies stay on the card (-5 ms a frame)
+     VICTORY_WC_NO_BACK = '1'; VICTORY_WC_NO_BACK_MIN_KB = '1024'
+     # The title's page-mapping copies kept without Windows views (no cutscene freezes at scene cuts)
+     VICTORY_SOFT_VIEWS = 'copies'
+     # Textures: pool with no blocks made ahead, 16 ms a pass, no catch-up, levels not on demand (sharp)
+     VICTORY_TEXTURE_POOL = '1'; VICTORY_RIPE_BLOCKS = '0'; VICTORY_TEXTURE_NO_WAIT = '1'; VICTORY_TEXTURE_CATCHUP = '0'
+-    VICTORY_TEXTURE_STAGE_MS = '16'; VICTORY_LEVELS_ON_DEMAND = '0'
++    VICTORY_TEXTURE_STAGE_MS = '16'; VICTORY_LEVELS_ON_DEMAND = '0'; VICTORY_MIP_BIAS = '1'
+     VICTORY_PRELUDE_UPLOADS = '1'; VICTORY_SHOW_NEW_LATER = '1'; VICTORY_POOL_SMALL = '0'; VICTORY_TABLED_REREAD = '1'
+     VICTORY_QUEUE_HOST_TEXTURES = '0'
+     # Descriptor heaps' records
+@@ -106,6 +106,7 @@ if (-not $SeriesS) {
+     if ($Res -eq '1440') { $settings.VICTORY_NATIVE_1440P = '1' }
+     elseif ($Res -eq '1080to1440') { $settings.VICTORY_RENDER_1080P = '1' }
+ }
++else { $settings.VICTORY_CARD_ROOM_FOR_TARGETS_MB = '1280' }
+ if ($Dlss -ne 'off') {
+     # NVIDIA's files: where VICTORY_STREAMLINE_DIR says, else where Get-NVIDIA-DLSS.cmd puts them.
+     $sl = if ($env:VICTORY_STREAMLINE_DIR) { $env:VICTORY_STREAMLINE_DIR } else { Join-Path $repo 'nvidia-sdk\Streamline\bin\x64' }
+@@ -116,7 +117,7 @@ if ($Dlss -ne 'off') {
+         # Frame generation takes 1.5 to 2 GB of the card's memory, which the layer otherwise fills with textures up
+         # to nine tenths of its budget (on a 12 GB card it then ran out: no generated frames). On from the start, it
+         # is left a fifth of the budget; ready but off, a little less is held back.
+-        if ($settings.VICTORY_FRAMEGEN -eq '1') { $settings.VICTORY_TEXTURE_ROOM_PERCENT = if ($FrameGen) { '80' } else { '86' } }
++        if ($settings.VICTORY_FRAMEGEN -eq '1') { $settings.VICTORY_TEXTURE_ROOM_PERCENT = if ($FrameGen) { '85' } else { '88' } }
+     } else {
+         Write-Host "No NVIDIA files in ${sl}: running without DLSS and frame generation. Get-NVIDIA-DLSS.cmd in the"
+         Write-Host "repository folder fetches them from NVIDIA once (about 70 MB); VICTORY_STREAMLINE_DIR names another folder."
+@@ -136,7 +137,7 @@ if ($FgType -ne 'dlss' -and ($FrameGen -or ($FrameGenReady -and -not $NoFrameGen
+     }
+     if ($FgType -eq 'fsr') { $settings.Remove('VICTORY_FRAMEGEN') }
+     if (-not $settings.VICTORY_FRAMEGEN_X) { $settings.VICTORY_FRAMEGEN_X = if ($FrameGen) { [string]$timesWanted } else { '0' } }
+-    if (-not $settings.VICTORY_TEXTURE_ROOM_PERCENT) { $settings.VICTORY_TEXTURE_ROOM_PERCENT = if ($FrameGen) { '80' } else { '86' } }
++    if (-not $settings.VICTORY_TEXTURE_ROOM_PERCENT) { $settings.VICTORY_TEXTURE_ROOM_PERCENT = if ($FrameGen) { '85' } else { '88' } }
+ }
+ if ($fpsWanted -gt 0) { $settings.VICTORY_FRAME_INTERVAL_US = [string][int][math]::Round(1000000 / $fpsWanted) }
+ foreach ($k in $menu.Keys) {
+@@ -171,7 +172,7 @@ if (-not (Test-Path $victory)) {
+ }
+ if (-not (Test-Path -LiteralPath $Exe)) { Write-Host "No $Exe."; return }
+ # Switches left over in this window are cleared; path settings stay (victory.toml gives them otherwise).
+-$paths = 'VICTORY_CONFIG', 'VICTORY_GAME_DIR', 'VICTORY_CACHE_DIR', 'VICTORY_DATA_DIR', 'VICTORY_STREAMLINE_DIR', 'VICTORY_FIDELITYFX_DIR'
++$paths = 'VICTORY_CONFIG', 'VICTORY_GAME_DIR', 'VICTORY_CACHE_DIR', 'VICTORY_DATA_DIR', 'VICTORY_STREAMLINE_DIR', 'VICTORY_FIDELITYFX_DIR', 'VICTORY_WARM_JOBS'
+ Get-ChildItem Env:VICTORY_* -ErrorAction SilentlyContinue | Where-Object { $_.Name -notin $paths } | ForEach-Object { Remove-Item "Env:$($_.Name)" }
+ foreach ($k in $settings.Keys) { Set-Item "Env:$k" $settings[$k] }
+ 
+@@ -187,7 +188,18 @@ try {
+         Write-Host 'Preloading shaders before the game starts. This takes a while (see the lines below).'
+         $began = Get-Date
+         # (Split-Path -LiteralPath with -Parent: no such parameter set in Windows PowerShell 5.1.)
+-        & $victory preload ([IO.Path]::GetDirectoryName($Exe)) 2>&1 | ForEach-Object { $line = "$_"; $writer.WriteLine("# preload: $line"); $line }
++        $hadWarmJobs = Test-Path Env:VICTORY_WARM_JOBS
++        $prevWarmJobs = $env:VICTORY_WARM_JOBS
++        if ([string]::IsNullOrWhiteSpace($env:VICTORY_WARM_JOBS)) {
++            $env:VICTORY_WARM_JOBS = [string][Math]::Max([Environment]::ProcessorCount - 2, 1)
++        }
++        try {
++            & $victory preload ([IO.Path]::GetDirectoryName($Exe)) 2>&1 | ForEach-Object { $line = "$_"; $writer.WriteLine("# preload: $line"); $line }
++        }
++        finally {
++            if ($hadWarmJobs) { $env:VICTORY_WARM_JOBS = $prevWarmJobs }
++            else { Remove-Item Env:VICTORY_WARM_JOBS -ErrorAction SilentlyContinue }
++        }
+         $how = if ($LASTEXITCODE -eq 0) { 'done' } else { "ended with code $LASTEXITCODE" }
+         $said = 'Preload {0} after {1:N1} min. Starting the game.' -f $how, ((Get-Date) - $began).TotalMinutes
+         $writer.WriteLine("# $said"); Write-Host $said
