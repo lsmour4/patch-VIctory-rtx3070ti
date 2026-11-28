@@ -12,7 +12,6 @@ Este repositório contém um **patch reutilizável em 2 camadas** para aplicar t
   1. **Camada 1 (`git apply --3way`):** aplica [`rtx3070ti-zen3.patch`](./rtx3070ti-zen3.patch) diretamente quando o código upstream está próximo da base.
   2. **Camada 2 (âncoras de símbolos):** caso uma versão futura do VIctory altere linhas ou arquivos, localiza cada função/bloco por âncora (`default_card_limits_mb`, `base_level`, `from_base`, `upload_from`, `resolve_jobs`, `SETTINGS`, etc.) e aplica de forma idempotente, sinalizando `MANUAL_REVIEW_NEEDED` se algo exigir revisão.
 - [`rtx3070ti-zen3.patch`](./rtx3070ti-zen3.patch) — Diff unificado completo (`be943fc..6834708`).
-- [`README-PATCH.md`](./README-PATCH.md) — Guia rápido de aplicação.
 
 ---
 
