@@ -4,7 +4,7 @@
 
 This repository contains a **2-tier reusable patch kit** that applies all empirically validated optimizations for **VIctory** (GTA VI Xbox Series X/S on Windows) tuned for **AMD Ryzen 7 5700X (8C/16T Zen 3) + NVIDIA GeForce RTX 3070 Ti (8 GB VRAM) + 32 GB RAM + SSD**.
 
-> **Status:** validated on upstream `VIctory-NVIDIA-2026.11.28.03` (commit `6834708`).
+> **Status:** validated on upstream `VIctory-NVIDIA-2026.11.29.01` (baseline `206978c`).
 
 ---
 
@@ -13,16 +13,16 @@ This repository contains a **2-tier reusable patch kit** that applies all empiri
 - [`Apply-RTX3070Ti-Zen3-Patch.ps1`](./Apply-RTX3070Ti-Zen3-Patch.ps1) — Automatic **2-tier** patch applicator:
   1. **Tier 1 (`git apply --3way`):** applies [`rtx3070ti-zen3.patch`](./rtx3070ti-zen3.patch) directly when the upstream source matches closely.
   2. **Tier 2 (symbol anchors):** if a future VIctory release shifts lines or files, locates each function/block by anchor (`default_card_limits_mb`, `base_level`, `from_base`, `upload_from`, `resolve_jobs`, `SETTINGS`, etc.) and applies idempotently, reporting `MANUAL_REVIEW_NEEDED` if anything requires manual inspection.
-- [`rtx3070ti-zen3.patch`](./rtx3070ti-zen3.patch) — Full unified diff (`be943fc..6834708`).
+- [`rtx3070ti-zen3.patch`](./rtx3070ti-zen3.patch) — Full unified diff for `VIctory-NVIDIA-2026.11.29.01`.
 
 ---
 
 ## How to Apply to Any VIctory Release
 
-1. Extract or update the VIctory source tree (e.g., `c:\Games\GTA6.Xbox.v1.0.2.1-CYBERLEEK\VIctory-NVIDIA-2026.11.28.03`).
+1. Extract or update the VIctory source tree (e.g., `c:\Games\GTA6.Xbox.v1.0.2.1-CYBERLEEK\VIctory-NVIDIA-2026.11.29.01`).
 2. Run in PowerShell:
    ```powershell
-   powershell -NoProfile -ExecutionPolicy Bypass -File "c:\Games\GTA6.Xbox.v1.0.2.1-CYBERLEEK\victory-rtx3070ti-patch\Apply-RTX3070Ti-Zen3-Patch.ps1" -RepoDir "c:\Games\GTA6.Xbox.v1.0.2.1-CYBERLEEK\VIctory-NVIDIA-2026.11.28.03" -GameDir "c:\Games\GTA6.Xbox.v1.0.2.1-CYBERLEEK" -Build -Deploy
+   powershell -NoProfile -ExecutionPolicy Bypass -File "c:\Games\GTA6.Xbox.v1.0.2.1-CYBERLEEK\victory-rtx3070ti-patch\Apply-RTX3070Ti-Zen3-Patch.ps1" -RepoDir "c:\Games\GTA6.Xbox.v1.0.2.1-CYBERLEEK\VIctory-NVIDIA-2026.11.29.01" -GameDir "c:\Games\GTA6.Xbox.v1.0.2.1-CYBERLEEK" -Build -Deploy
    ```
    - `-DryRun`: simulate without modifying files.
    - `-NoGitApply`: force Tier 2 symbol-anchor patching directly.
@@ -43,7 +43,7 @@ During real-world testing in *free-roam* and *cutscenes*, each bottleneck was is
    - *Quick runtime revert:* `.\victory.exe play --set VICTORY_MIP_BIAS=0`.
 
 3. **Dedicated `<= 8 GiB` Card-Buffer Tier (`shadow.rs`):**
-   - Tuned to `(16, (budget_mb * 16 / 100).clamp(512, 1280))` (~`987–1,159 MiB` on the RTX 3070 Ti DXGI budget).
+   - Tuned to `(0, (budget_mb * 18 / 100).clamp(512, 1344))` (512 KiB floor aligned with `#641`, `1,344 MiB` ceiling for 8 GB cards — `~1,110–1,304 MiB` on the RTX 3070 Ti DXGI budget).
    - **Measured impact:** eliminated **`17.0 ms/frame` of CPU `snapshots`** and **`13.3 ms/frame` of PC RAM scans** (`0.0 ms` in both). *(Lowering to `960 MB` caused `snapshots` to jump back to `11.1 ms`.)*
 
 4. **Ryzen 7 5700X (8C/16T) CPU Contention & Batching:**
@@ -63,6 +63,7 @@ During real-world testing in *free-roam* and *cutscenes*, each bottleneck was is
 
 ## Recommended `F1` Menu Settings
 
+- **`VIctory-NVIDIA-2026.11.29.01` Upstream Gains:** includes built-in `VICTORY_GPU_RO_SKIP=1` (`-69%` to `-94%` `waiting for flights`), `VICTORY_CARD_AWAKE=0`, `alias_rt`, `VICTORY_BVH_MISS=1`, and `VICTORY_NAN_SCRUB=1` on top of all patch optimizations below.
 - **Profile:** `--series-s` provides the best FPS/VRAM balance on the RTX 3070 Ti (use `--dlss quality` to take advantage of GPU headroom).
 - **FPS & Audio/Video Sync:** set **`FPS = 30`** in the `F1` menu (prevents video speedup above 30 FPS without the `SimRate` patch) and enable **`FRAME GENERATION = 2X FSR 3`** if desired.
 - **Preload:** run **`PRELOAD SHADERS`** whenever updating `victory.exe` or the NVIDIA driver.

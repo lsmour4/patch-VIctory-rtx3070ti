@@ -9,7 +9,7 @@
         aplica cada arquivo de forma independente e idempotente via ancoras de simbolos Rust/TOML/PS1.
 
 .PARAMETER RepoDir
-    Pasta do codigo-fonte do VIctory (padrao: c:\Games\GTA6.Xbox.v1.0.2.1-CYBERLEEK\VIctory-NVIDIA-2026.11.28.03).
+    Pasta do codigo-fonte do VIctory (padrao: c:\Games\GTA6.Xbox.v1.0.2.1-CYBERLEEK\VIctory-NVIDIA-2026.11.29.01).
 
 .PARAMETER GameDir
     Pasta do jogo onde fica `game_scarlett_master.exe` (padrao: c:\Games\GTA6.Xbox.v1.0.2.1-CYBERLEEK).
@@ -28,7 +28,7 @@
 #>
 [CmdletBinding()]
 param(
-    [string]$RepoDir = 'c:\Games\GTA6.Xbox.v1.0.2.1-CYBERLEEK\VIctory-NVIDIA-2026.11.28.03',
+    [string]$RepoDir = 'c:\Games\GTA6.Xbox.v1.0.2.1-CYBERLEEK\VIctory-NVIDIA-2026.11.29.01',
     [string]$GameDir = 'c:\Games\GTA6.Xbox.v1.0.2.1-CYBERLEEK',
     [switch]$Build,
     [switch]$Deploy,
@@ -313,24 +313,20 @@ fn cargo_config_preserves_xtask_alias_and_targets_znver3() {
     Patch-File 'crates/victory-gpu/src/shadow.rs' {
         param($text, $full)
         if ($null -eq $text) { return @{ Status = 'MANUAL_REVIEW_NEEDED'; Detail = 'Arquivo ausente' } }
-        if ($text.Contains('EIGHT_GIB_MB') -and $text.Contains('clamp(512, 1280)')) {
-            return @{ Status = 'ALREADY_APPLIED'; Detail = 'Faixa <= 8 GiB (16%, 512..1280 MiB) ja presente' }
+        if ($text.Contains('EIGHT_GIB_MB') -and $text.Contains('clamp(512, 1344)')) {
+            return @{ Status = 'ALREADY_APPLIED'; Detail = 'Faixa <= 8 GiB (18%, 512..1344 MiB) ja presente' }
         }
+        $minVal = if ($text.Contains('assert_eq!(default_card_limits_mb(Some(2 * GIB)), (0, 512));')) { '0' } else { '16' }
         if ($text.Contains('EIGHT_GIB_MB')) {
-            $t = $text.Replace('(budget_mb * 12 / 100).clamp(512, 896)', '(budget_mb * 16 / 100).clamp(512, 1280)')
-            $t = $t.Replace('(budget_mb * 16 / 100).clamp(768, 1280)', '(budget_mb * 16 / 100).clamp(512, 1280)')
-            $t = $t.Replace('assert_eq!(default_card_limits_mb(Some(4 * GIB)), (16, 512));', 'assert_eq!(default_card_limits_mb(Some(4 * GIB)), (16, 655));')
-            $t = $t.Replace('assert_eq!(default_card_limits_mb(Some(4 * GIB)), (16, 768));', 'assert_eq!(default_card_limits_mb(Some(4 * GIB)), (16, 655));')
-            $t = $t.Replace('assert_eq!(default_card_limits_mb(Some(6169 * MIB)), (16, 740));', 'assert_eq!(default_card_limits_mb(Some(6169 * MIB)), (16, 987));')
-            $t = $t.Replace('assert_eq!(default_card_limits_mb(Some(7249 * MIB)), (16, 869));', 'assert_eq!(default_card_limits_mb(Some(7249 * MIB)), (16, 1159));')
-            $t = $t.Replace('assert_eq!(default_card_limits_mb(Some(8 * GIB)), (16, 896));', 'assert_eq!(default_card_limits_mb(Some(8 * GIB)), (16, 1280));')
-            return @{ Status = 'APPLIED_ANCHOR'; Content = $t; Detail = 'Faixa <= 8 GiB atualizada para (16%, 512..1280 MiB)' }
+            $t = Replace-OnceRegex $text '\(\d+,\s*\(budget_mb \* \d+ / 100\)\.clamp\(512,\s*\d+\)\)' "($minVal, (budget_mb * 18 / 100).clamp(512, 1344))"
+            if ($null -eq $t) { return @{ Status = 'MANUAL_REVIEW_NEEDED'; Detail = 'Linha clamp <= 8 GiB nao encontrada' } }
+            return @{ Status = 'APPLIED_ANCHOR'; Content = $t; Detail = "Faixa <= 8 GiB atualizada ($minVal, 18%, 512..1344 MiB)" }
         }
-        $t = Replace-OnceRegex $text '(fn default_card_limits_mb\(local_vram_budget: Option<u64>\) -> \(u64, u64\) \{\n(?:.*\n)*?\s*let budget_mb = budget_bytes >> 20;\n)\s*const TWELVE_GIB_MB: u64 = 12 \* 1024;\n\s*const TWENTY_GIB_MB: u64 = 20 \* 1024;\n\s*if budget_mb <= TWELVE_GIB_MB \{' "`$1    const EIGHT_GIB_MB: u64 = 8 * 1024;`n    const TWELVE_GIB_MB: u64 = 12 * 1024;`n    const TWENTY_GIB_MB: u64 = 20 * 1024;`n    if budget_mb <= EIGHT_GIB_MB {`n        (16, (budget_mb * 16 / 100).clamp(512, 1280))`n    } else if budget_mb <= TWELVE_GIB_MB {"
+        $t = Replace-OnceRegex $text '(fn default_card_limits_mb\(local_vram_budget: Option<u64>\) -> \(u64, u64\) \{\n(?:.*\n)*?\s*let budget_mb = budget_bytes >> 20;\n)\s*const TWELVE_GIB_MB: u64 = 12 \* 1024;\n\s*const TWENTY_GIB_MB: u64 = 20 \* 1024;\n\s*if budget_mb <= TWELVE_GIB_MB \{' "`$1    const EIGHT_GIB_MB: u64 = 8 * 1024;`n    const TWELVE_GIB_MB: u64 = 12 * 1024;`n    const TWENTY_GIB_MB: u64 = 20 * 1024;`n    if budget_mb <= EIGHT_GIB_MB {`n        ($minVal, (budget_mb * 18 / 100).clamp(512, 1344))`n    } else if budget_mb <= TWELVE_GIB_MB {"
         if ($null -eq $t) { return @{ Status = 'MANUAL_REVIEW_NEEDED'; Detail = 'Ancora default_card_limits_mb nao encontrada' } }
-        $t = $t.Replace('assert_eq!(default_card_limits_mb(Some(8 * GIB)), (16, 1474));',
-            "assert_eq!(default_card_limits_mb(Some(4 * GIB)), (16, 655));`n        assert_eq!(default_card_limits_mb(Some(6169 * MIB)), (16, 987));`n        assert_eq!(default_card_limits_mb(Some(7249 * MIB)), (16, 1159));`n        assert_eq!(default_card_limits_mb(Some(8 * GIB)), (16, 1280));`n        assert_eq!(default_card_limits_mb(Some(8193 * MIB)), (16, 1474));`n        assert_eq!(default_card_limits_mb(Some(10 * GIB)), (16, 1843));")
-        return @{ Status = 'APPLIED_ANCHOR'; Content = $t; Detail = 'Faixa <= 8 GiB (16%, 512..1280 MiB) aplicada' }
+        $t = $t.Replace("assert_eq!(default_card_limits_mb(Some(8 * GIB)), ($minVal, 1474));",
+            "assert_eq!(default_card_limits_mb(Some(6169 * MIB)), ($minVal, 1110));`n        assert_eq!(default_card_limits_mb(Some(7249 * MIB)), ($minVal, 1304));`n        assert_eq!(default_card_limits_mb(Some(8 * GIB)), ($minVal, 1344));`n        assert_eq!(default_card_limits_mb(Some(8193 * MIB)), ($minVal, 1474));")
+        return @{ Status = 'APPLIED_ANCHOR'; Content = $t; Detail = "Faixa <= 8 GiB ($minVal, 18%, 512..1344 MiB) aplicada" }
     }
 
     # 5. crates/victory-gpu/src/resource.rs
@@ -680,7 +676,7 @@ let mut cmd = std::process::Command::new(program);
     Patch-File 'scripts/play-foxhound.ps1' {
         param($text, $full)
         if ($null -eq $text) { return @{ Status = 'MANUAL_REVIEW_NEEDED'; Detail = 'Arquivo ausente' } }
-        if ($text.Contains("VICTORY_MIP_BIAS = '1'") -and $text.Contains("VICTORY_WIDE_THREADS = '4'") -and $text.Contains("VICTORY_LAND_THREADS = '4'") -and $text.Contains("VICTORY_PASSES_HOT = '0'") -and $text.Contains("VICTORY_JOIN_PARTS = '16'") -and $text.Contains("VICTORY_JOIN_LISTS = '96'") -and $text.Contains('VICTORY_CARD_ROOM_FOR_TARGETS_MB') -and $text.Contains('VICTORY_WARM_JOBS') -and $text.Contains("if (`$FrameGen) { '85' } else { '88' }")) {
+        if ($text.Contains("VICTORY_MIP_BIAS = '1'") -and $text.Contains("VICTORY_WIDE_THREADS = '4'") -and $text.Contains("VICTORY_LAND_THREADS = '4'") -and $text.Contains("VICTORY_PASSES_HOT = '0'") -and $text.Contains("VICTORY_JOIN_PARTS = '16'") -and $text.Contains("VICTORY_JOIN_LISTS = '96'") -and $text.Contains('VICTORY_CARD_ROOM_FOR_TARGETS_MB') -and $text.Contains('VICTORY_WARM_JOBS') -and ($text.Contains("if (`$FrameGen) { '85' } else { '88' }") -or $text.Contains("elseif (`$FrameGen) { '85' } else { '88' }"))) {
             return @{ Status = 'ALREADY_APPLIED'; Detail = 'play-foxhound.ps1 ja atualizado' }
         }
         $t = $text
@@ -700,20 +696,23 @@ let mut cmd = std::process::Command::new(program);
             $t = $t.Replace("VICTORY_MAP_THREADS = '1'", "VICTORY_MAP_THREADS = '1'; " + ($mapExtras -join '; '))
         }
         if (-not $t.Contains("VICTORY_MIP_BIAS = '1'")) {
-            $t = $t.Replace("VICTORY_LEVELS_ON_DEMAND = '0'", "VICTORY_LEVELS_ON_DEMAND = '0'; VICTORY_MIP_BIAS = '1'")
+            $t2 = Replace-OnceRegex $t "VICTORY_LEVELS_ON_DEMAND = '(?:0|auto)'" "VICTORY_LEVELS_ON_DEMAND = '0'; VICTORY_MIP_BIAS = '1'"
+            if ($null -eq $t2) { return @{ Status = 'MANUAL_REVIEW_NEEDED'; Detail = 'Ancora VICTORY_LEVELS_ON_DEMAND nao encontrada' } }
+            $t = $t2
         }
         if (-not $t.Contains('VICTORY_CARD_ROOM_FOR_TARGETS_MB')) {
             $t = Replace-OnceRegex $t "(if \(-not \`$SeriesS\) \{\s*if \(\`$Res -eq '1440'\) \{[^}]+\}\s*elseif \(\`$Res -eq '1080to1440'\) \{[^}]+\}\s*\})" "`$1`nelse { `$settings.VICTORY_CARD_ROOM_FOR_TARGETS_MB = '1280' }"
             if ($null -eq $t) { return @{ Status = 'MANUAL_REVIEW_NEEDED'; Detail = 'Ancora if (-not $SeriesS) em play-foxhound.ps1 nao encontrada' } }
         }
         $t = $t.Replace("if (`$FrameGen) { '80' } else { '86' }", "if (`$FrameGen) { '85' } else { '88' }")
+        $t = $t.Replace("elseif (`$FrameGen) { '80' } else { '86' }", "elseif (`$FrameGen) { '85' } else { '88' }")
         $t = $t.Replace("if (`$FrameGen) { '78' } else { '80' }", "if (`$FrameGen) { '85' } else { '88' }")
         if (-not $t.Contains("'VICTORY_WARM_JOBS'")) {
-            $t = Replace-OnceRegex $t "(\`$paths = [^\n]*'VICTORY_FIDELITYFX_DIR')" "`$1, 'VICTORY_WARM_JOBS'"
+            $t = Replace-OnceRegex $t "(\`$paths = [^\n]*'VICTORY_FIDELITYFX_DIR'[^\n]*)" "`$1, 'VICTORY_WARM_JOBS'"
         }
         if ($null -eq $t) { return @{ Status = 'MANUAL_REVIEW_NEEDED'; Detail = 'Ancora paths em play-foxhound.ps1 nao encontrada' } }
         if (-not $t.Contains('hadWarmJobs')) {
-            $t = Replace-OnceRegex $t "(& \`$victory preload \([^\n]+\)[^\n]*)" @'
+            $t = Replace-OnceRegex $t "(& \`$victory preload \([^\n]+\)[^\n]*(?:\n[^\n]*\n\s*\})?)" @'
 $hadWarmJobs = Test-Path Env:VICTORY_WARM_JOBS
         $prevWarmJobs = $env:VICTORY_WARM_JOBS
         if ([string]::IsNullOrWhiteSpace($env:VICTORY_WARM_JOBS)) {
