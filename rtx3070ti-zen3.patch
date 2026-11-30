@@ -27,7 +27,7 @@ index 4e21b69..52343c1 100644
 +lto = false
 +codegen-units = 16
 diff --git a/apps/victory/src/play.rs b/apps/victory/src/play.rs
-index 2d6beac..0b565a2 100644
+index 4451637..76cad12 100644
 --- a/apps/victory/src/play.rs
 +++ b/apps/victory/src/play.rs
 @@ -55,7 +55,8 @@ const FSR_FILES: [&str; 2] = ["amd_fidelityfx_loader_dx12.dll", "amd_fidelityfx_
@@ -40,7 +40,7 @@ index 2d6beac..0b565a2 100644
      ("VICTORY_RELAY", "2"),
      ("VICTORY_RELAY_COPY", "1"),
      ("VICTORY_WIDE_BACK", "1"),
-@@ -71,10 +72,13 @@ const SETTINGS: &[(&str, &str)] = &[
+@@ -69,10 +70,13 @@ const SETTINGS: &[(&str, &str)] = &[
      ("VICTORY_UPLOAD_AHEAD", "1"),
      ("VICTORY_SHOW_AFTER", "1"),
      ("VICTORY_MAP_THREADS", "1"),
@@ -55,7 +55,7 @@ index 2d6beac..0b565a2 100644
      // The layer's threads a frame waits for, above normal priority (foxhound: cutscene worst second 74.8 -> 63.8 ms)
      ("VICTORY_HELPER_PRIORITY", "1"),
      // Shader writes into big write-combined copies stay on the card
-@@ -100,6 +104,7 @@ const SETTINGS: &[(&str, &str)] = &[
+@@ -92,6 +96,7 @@ const SETTINGS: &[(&str, &str)] = &[
      ("VICTORY_POOL_SMALL", "0"),
      ("VICTORY_TABLED_REREAD", "1"),
      ("VICTORY_QUEUE_HOST_TEXTURES", "0"),
@@ -63,15 +63,15 @@ index 2d6beac..0b565a2 100644
      // Descriptor heaps' records
      ("VICTORY_HEAP_SYNC_FIRST", "1"),
      ("VICTORY_SYNC_IN_PLACE", "1"),
-@@ -154,6 +159,7 @@ const KEPT: &[&str] = &[
+@@ -135,6 +140,7 @@ const KEPT: &[&str] = &[
      "VICTORY_STREAMLINE_DIR",
      "VICTORY_FIDELITYFX_DIR",
      "VICTORY_LOG",
 +    "VICTORY_WARM_JOBS",
-     "VICTORY_ALLOW_MODDED",
-     "VICTORY_MENU_PAD",
-     "VICTORY_NATIVE_MOUSE",
-@@ -299,16 +305,24 @@ fn clear_shaders_in(cache: &Path) -> std::io::Result<u64> {
+ ];
+ 
+ const FG_TYPES: [&str; 3] = ["auto", "dlss", "fsr"];
+@@ -209,16 +215,24 @@ pub(crate) fn explain_preload() {
  
  /// Runs `victory preload` over the title's folder with this start's settings
  /// (the translations depend on them), then lets the start go on, whatever came of it.
@@ -100,7 +100,7 @@ index 2d6beac..0b565a2 100644
      });
      let minutes = began.elapsed().as_secs_f64() / 60.0;
      match done {
-@@ -450,6 +464,8 @@ fn settings(o: &Play, menu: &[(String, String)], streamline: Option<&Path>) -> (
+@@ -329,6 +343,8 @@ fn settings(o: &Play, menu: &[(String, String)], streamline: Option<&Path>) -> (
              "1080to1440" => set("VICTORY_RENDER_1080P", "1"),
              _ => {}
          }
@@ -108,35 +108,35 @@ index 2d6beac..0b565a2 100644
 +        set("VICTORY_CARD_ROOM_FOR_TARGETS_MB", "1280");
      }
      let (mut dlss_on, mut framegen_x) = (false, None);
-     if pc_fsr {
-@@ -474,7 +490,7 @@ fn settings(o: &Play, menu: &[(String, String)], streamline: Option<&Path>) -> (
+     if dlss != "off"
+@@ -349,7 +365,7 @@ fn settings(o: &Play, menu: &[(String, String)], streamline: Option<&Path>) -> (
              // Frame generation takes 1.5 to 2 GB of the card's memory, which the layer
              // otherwise fills with textures: on from the start it is left a fifth of the
              // budget; ready but off, a little less is held back.
 -            set("VICTORY_TEXTURE_ROOM_PERCENT", if framegen { "80" } else { "86" });
 +            set("VICTORY_TEXTURE_ROOM_PERCENT", if framegen { "85" } else { "88" });
-             set("VICTORY_FRAMEGEN_ROOM_RESERVE", "1");
          }
      }
-@@ -495,7 +511,7 @@ fn settings(o: &Play, menu: &[(String, String)], streamline: Option<&Path>) -> (
+     // AMD FSR 3 frame generation, made ready as DLSS frame generation is: auto, the layer uses
+@@ -367,7 +383,7 @@ fn settings(o: &Play, menu: &[(String, String)], streamline: Option<&Path>) -> (
          let x = *framegen_x.get_or_insert(if framegen { times } else { 0 });
          set("VICTORY_FRAMEGEN_X", &x.to_string());
          if !s.contains_key("VICTORY_TEXTURE_ROOM_PERCENT") {
 -            s.insert("VICTORY_TEXTURE_ROOM_PERCENT".to_owned(), if framegen { "80" } else { "86" }.to_owned());
 +            s.insert("VICTORY_TEXTURE_ROOM_PERCENT".to_owned(), if framegen { "85" } else { "88" }.to_owned());
-             s.insert("VICTORY_FRAMEGEN_ROOM_RESERVE".to_owned(), "1".to_owned());
          }
      }
-@@ -1590,7 +1606,7 @@ mod tests {
+     let mut set = |k: &str, v: &str| drop(s.insert(k.to_owned(), v.to_owned()));
+@@ -1077,7 +1093,7 @@ mod tests {
          let (s, _) = settings(&o, &[], Some(dir));
          let get = |k: &str| s.get(k).map(String::as_str);
          assert_eq!((get("VICTORY_FRAMEGEN"), get("VICTORY_FRAMEGEN_X")), (Some("1"), Some("0")));
 -        assert_eq!(get("VICTORY_TEXTURE_ROOM_PERCENT"), Some("86"));
 +        assert_eq!(get("VICTORY_TEXTURE_ROOM_PERCENT"), Some("88"));
-         assert_eq!(get("VICTORY_FRAMEGEN_ROOM_RESERVE"), Some("1"));
          assert_eq!(get("VICTORY_FRAME_INTERVAL_US"), Some("1000"));
          assert_eq!((get("VICTORY_MENU_DLSS"), get("VICTORY_MENU_FRAMEGEN")), (Some("quality"), Some("0")));
-@@ -1703,7 +1719,7 @@ mod tests {
+         assert_eq!((get("VICTORY_MENU_CONSOLE"), get("VICTORY_MENU_FPS")), (Some("series-x"), Some("1000")));
+@@ -1130,7 +1146,7 @@ mod tests {
          // the Series S profile has no picture size of its own
          assert_eq!(get("VICTORY_NATIVE_1440P"), None);
          assert_eq!((get("VICTORY_DLSS_MODE"), get("VICTORY_FRAMEGEN_X")), (Some("performance"), Some("6")));
@@ -146,7 +146,7 @@ index 2d6beac..0b565a2 100644
          // a switch with a value is set, an empty one unset; the menu's own choices are not switches
          assert_eq!((get("VICTORY_AMBIENT"), get("VICTORY_EARLY_DEPTH")), (Some("0.5"), None));
 diff --git a/apps/victory/src/warm.rs b/apps/victory/src/warm.rs
-index ad51601..6e84f27 100644
+index 6d3ee9f..d913536 100644
 --- a/apps/victory/src/warm.rs
 +++ b/apps/victory/src/warm.rs
 @@ -26,6 +26,20 @@ fn folder() -> Result<PathBuf> {
@@ -167,10 +167,10 @@ index ad51601..6e84f27 100644
 +        .max(1)
 +}
 +
- /// What the pipelines made here are made for (`known::fingerprint`'s translator
- /// and driver, this program's path and the card), as 16 hex digits, and the
- /// card's name. The driver keeps what is made here by program path and card:
-@@ -146,7 +160,7 @@ pub fn run(jobs: Option<usize>, limit: Option<usize>, again: bool, used: bool, t
+ pub fn run(jobs: Option<usize>, limit: Option<usize>, again: bool, used: bool, these: Option<String>) -> Result<()> {
+     let dir = folder()?;
+     if let Some(these) = these {
+@@ -76,7 +90,7 @@ pub fn run(jobs: Option<usize>, limit: Option<usize>, again: bool, used: bool, t
      all.sort_by_key(|&n| (!early.contains(keys[n].as_str()), &keys[n]));
      all.truncate(limit.unwrap_or(usize::MAX));
      let cores = std::thread::available_parallelism().map_or(4, |n| n.get());
@@ -179,6 +179,16 @@ index ad51601..6e84f27 100644
      println!(
          "{} pipelines known, {} made before ({fingerprint}, on {card}), {} bad; {} to make, {jobs} processes",
          keys.len(),
+@@ -174,7 +188,8 @@ pub fn into_library(jobs: Option<usize>) -> Result<()> {
+         })
+         .collect();
+     all.sort_by_key(|&n| (!early.contains(keys[n].as_str()), &keys[n]));
+-    let threads = jobs.unwrap_or_else(|| std::thread::available_parallelism().map_or(4, |n| n.get()) * 2 / 3).max(1);
++    let cores = std::thread::available_parallelism().map_or(4, |n| n.get());
++    let threads = resolve_jobs(jobs, env_warm_jobs(), cores);
+     println!("into the pipeline library: {} pipelines (loading and slow ones), {threads} threads", all.len());
+     let began = Instant::now();
+     let (count, made) = (AtomicUsize::new(0), AtomicUsize::new(0));
 diff --git a/apps/victory/tests/build_config.rs b/apps/victory/tests/build_config.rs
 new file mode 100644
 index 0000000..02d1e32
@@ -264,13 +274,13 @@ index 0000000..02d1e32
 +    }
 +}
 diff --git a/crates/victory-gpu/src/cores.rs b/crates/victory-gpu/src/cores.rs
-index e43be1c..a007805 100644
+index b0a6e13..6cdc3bd 100644
 --- a/crates/victory-gpu/src/cores.rs
 +++ b/crates/victory-gpu/src/cores.rs
-@@ -491,11 +491,13 @@ pub(crate) fn keep_list_worker(what: &str) {
- /// from -2 to 2; not given: as made, normal, the submitting thread above
- /// normal). On a placed V-Cache CCD, [`keep_list_worker`] overrides list
- /// translators to `BELOW_NORMAL` so they yield to submit helpers and title work.
+@@ -76,11 +76,13 @@ pub(crate) fn keep_many_on_fast_cores(what: &str) {
+ /// 2026-11-26) had such threads woken and not running yet for 4-11 ms of its
+ /// chain: the listing threads up to 5.4 ms at a time, while the title's own
+ /// workers held every processor.
 +fn parse_helper_priority(raw: Option<&str>) -> Option<i32> {
 +    raw.and_then(|v| v.trim().parse::<i32>().ok()).map(|p| p.clamp(-2, 2))
 +}
@@ -285,10 +295,10 @@ index e43be1c..a007805 100644
  
  fn ask(what: &str, from: u32) {
 diff --git a/crates/victory-gpu/src/descriptor/host.rs b/crates/victory-gpu/src/descriptor/host.rs
-index 784d039..bfd8c16 100644
+index d331dd4..2d312e8 100644
 --- a/crates/victory-gpu/src/descriptor/host.rs
 +++ b/crates/victory-gpu/src/descriptor/host.rs
-@@ -6593,7 +6593,9 @@ fn make_twinned(
+@@ -5019,7 +5019,9 @@ fn make_twinned(
                  if copy.base > 0
                      && let Some(desc) = &mut desc
                  {
@@ -299,7 +309,7 @@ index 784d039..bfd8c16 100644
                  }
                  // SAFETY: a live texture and a slot of our heap.
                  unsafe {
-@@ -6735,18 +6737,30 @@ fn make_twinned(
+@@ -5161,18 +5163,30 @@ fn make_twinned(
  /// The view `desc` of a texture, of a host copy of its levels from `base`
  /// on (`crate::resource::held_only`). What it shows of larger ones, if any,
  /// is left out.
@@ -341,7 +351,7 @@ index 784d039..bfd8c16 100644
  }
  
  /// Writes of a slot with another view of the placed texture it showed,
-@@ -7437,7 +7451,7 @@ mod tests {
+@@ -5796,7 +5810,7 @@ mod tests {
          let view = |first, levels, clamp| {
              let mut desc = srv_desc(&[98, 4, 5768, 0, first, levels, 0, 0, 0, 0]);
              desc.Anonymous.Texture2D.ResourceMinLODClamp = clamp;
@@ -351,10 +361,10 @@ index 784d039..bfd8c16 100644
              let t = unsafe { desc.Anonymous.Texture2D };
              (t.MostDetailedMip, t.MipLevels, t.ResourceMinLODClamp)
 diff --git a/crates/victory-gpu/src/resource.rs b/crates/victory-gpu/src/resource.rs
-index 3424581..4e771c5 100644
+index 597ede5..ee63dd3 100644
 --- a/crates/victory-gpu/src/resource.rs
 +++ b/crates/victory-gpu/src/resource.rs
-@@ -1440,8 +1440,40 @@ pub(crate) fn read_from(layout: &victory_formats::texture::Layout, first: u32) -
+@@ -1355,8 +1355,40 @@ pub(crate) fn read_from(layout: &victory_formats::texture::Layout, first: u32) -
  /// host can have as a texture's level 0 ([`read_from`]; block-compressed
  /// formats in whole blocks).
  #[cfg(windows)]
@@ -396,7 +406,7 @@ index 3424581..4e771c5 100644
      if first == 0
          || !fills(desc)
          || desc.dimension != TEXTURE_2D
-@@ -1467,12 +1499,53 @@ fn base_level(desc: &ResourceDesc, first: u32) -> u32 {
+@@ -1382,12 +1414,53 @@ fn base_level(desc: &ResourceDesc, first: u32) -> u32 {
      base
  }
  
@@ -451,7 +461,7 @@ index 3424581..4e771c5 100644
          return placed_bytes(desc);
      }
      type Known = std::collections::HashMap<([u32; 14], u32), Option<u64>>;
-@@ -1481,14 +1554,7 @@ pub(crate) fn placed_bytes_from(desc: &[u32; 14], first: u32) -> Option<u64> {
+@@ -1396,14 +1469,7 @@ pub(crate) fn placed_bytes_from(desc: &[u32; 14], first: u32) -> Option<u64> {
      }
      KNOWN.with(|known| {
          *known.borrow_mut().entry((*desc, first)).or_insert_with(|| {
@@ -467,7 +477,7 @@ index 3424581..4e771c5 100644
          })
      })
  }
-@@ -1926,10 +1992,7 @@ fn hosted(this: This, make: bool) -> Option<Made> {
+@@ -1758,10 +1824,7 @@ fn hosted(this: This, make: bool) -> Option<Made> {
          if shape_fits && r.host.placed.load(Relaxed) && held_only() && !is_aliased(this) {
              let wanted = r.host.wanted.load(Relaxed);
              let viewed = crate::descriptor::host::first_viewed(r.data() as u64).unwrap_or(u32::MAX);
@@ -477,13 +487,13 @@ index 3424581..4e771c5 100644
 -            }
 +            base = hosted_base_for(&r.desc, wanted, viewed, mip_bias());
          }
-         let alias = (!fills(&r.desc)).then(|| (r.data() as usize, footprint(&r.desc).map_or(0, |f| f.size)));
-         let (texture, aliased_rt) = match texture {
+         let texture = match texture {
+             Some(texture) => Some(texture),
 diff --git a/crates/victory-gpu/src/shadow.rs b/crates/victory-gpu/src/shadow.rs
-index 0c572f4..291ca73 100644
+index 2ac83e4..2e9bd63 100644
 --- a/crates/victory-gpu/src/shadow.rs
 +++ b/crates/victory-gpu/src/shadow.rs
-@@ -308,9 +308,12 @@ fn default_card_limits_mb(local_vram_budget: Option<u64>) -> (u64, u64) {
+@@ -195,9 +195,12 @@ fn default_card_limits_mb(local_vram_budget: Option<u64>) -> (u64, u64) {
          return (16, 512);
      };
      let budget_mb = budget_bytes >> 20;
@@ -492,28 +502,30 @@ index 0c572f4..291ca73 100644
      const TWENTY_GIB_MB: u64 = 20 * 1024;
 -    if budget_mb <= TWELVE_GIB_MB {
 +    if budget_mb <= EIGHT_GIB_MB {
-+        (0, (budget_mb * 18 / 100).clamp(512, 1344))
++        (16, (budget_mb * 16 / 100).clamp(512, 1280))
 +    } else if budget_mb <= TWELVE_GIB_MB {
-         // Half a MiB, not sixteen: the copies between half a MiB and sixteen are most of what the
-         // CPU searches for shader writes, and the line that counts them says so ("N MB in copies of
-         // 1 MiB or more"). On an RTX 5070 Ti Laptop (budget 11,176 MB) at Series X in the dense
-@@ -9340,7 +9343,10 @@ mod window_tests {
-         // the budget, 512 to 2048 MiB, from half a MiB up (0: the floor, #641).
+         (16, (budget_mb * 18 / 100).clamp(512, 2048))
+     } else if budget_mb < TWENTY_GIB_MB {
+         (4, 2048)
+@@ -5976,7 +5979,12 @@ mod window_tests {
+         // the budget, 512 to 2048 MiB.
          assert_eq!(default_card_limits_mb(None), (16, 512));
-         assert_eq!(default_card_limits_mb(Some(2 * GIB)), (0, 512));
--        assert_eq!(default_card_limits_mb(Some(8 * GIB)), (0, 1474));
-+        assert_eq!(default_card_limits_mb(Some(6169 * MIB)), (0, 1110));
-+        assert_eq!(default_card_limits_mb(Some(7249 * MIB)), (0, 1304));
-+        assert_eq!(default_card_limits_mb(Some(8 * GIB)), (0, 1344));
-+        assert_eq!(default_card_limits_mb(Some(8193 * MIB)), (0, 1474));
-         assert_eq!(default_card_limits_mb(Some(11229 * MIB)), (0, 2021));
-         assert_eq!(default_card_limits_mb(Some(12 * GIB)), (0, 2048));
+         assert_eq!(default_card_limits_mb(Some(2 * GIB)), (16, 512));
+-        assert_eq!(default_card_limits_mb(Some(8 * GIB)), (16, 1474));
++        assert_eq!(default_card_limits_mb(Some(4 * GIB)), (16, 655));
++        assert_eq!(default_card_limits_mb(Some(6169 * MIB)), (16, 987));
++        assert_eq!(default_card_limits_mb(Some(7249 * MIB)), (16, 1159));
++        assert_eq!(default_card_limits_mb(Some(8 * GIB)), (16, 1280));
++        assert_eq!(default_card_limits_mb(Some(8193 * MIB)), (16, 1474));
++        assert_eq!(default_card_limits_mb(Some(10 * GIB)), (16, 1843));
+         assert_eq!(default_card_limits_mb(Some(11229 * MIB)), (16, 2021));
+         assert_eq!(default_card_limits_mb(Some(12 * GIB)), (16, 2048));
  
 diff --git a/crates/victory-gpu/src/texture.rs b/crates/victory-gpu/src/texture.rs
-index 00b3c3a..5e99e1e 100644
+index 301b045..e8ac3d0 100644
 --- a/crates/victory-gpu/src/texture.rs
 +++ b/crates/victory-gpu/src/texture.rs
-@@ -1102,8 +1102,17 @@ pub(crate) struct Digest(u128);
+@@ -755,8 +755,17 @@ pub(crate) struct Digest(u128);
  /// what lies there is another texture's. (After victory-amd 4436f8f1.)
  /// Whether `list` has recorded [`upload_from`]'s upload of `resource`
  /// from level `first` (or been asked to: see [`UPLOAD_STAGED`]).
@@ -532,7 +544,7 @@ index 00b3c3a..5e99e1e 100644
      list.used(upload_key(resource, first))
  }
  
-@@ -1120,7 +1129,7 @@ thread_local! {
+@@ -773,7 +782,7 @@ thread_local! {
  }
  
  pub(crate) fn upload_from(list: &HostList, resource: This, first: u32) {
@@ -541,7 +553,7 @@ index 00b3c3a..5e99e1e 100644
      let host_written = HOST_WRITTEN
          .lock()
          .unwrap_or_else(|e| e.into_inner())
-@@ -1136,12 +1145,19 @@ pub(crate) fn upload_from(list: &HostList, resource: This, first: u32) {
+@@ -789,12 +798,19 @@ pub(crate) fn upload_from(list: &HostList, resource: This, first: u32) {
      if !list.first_use(upload_key(resource, first)) {
          return;
      }
@@ -562,7 +574,7 @@ index 00b3c3a..5e99e1e 100644
      let texture = &copy.texture;
      ahead::listed(&copy);
      let Some(staging) = staging(resource, &copy, first) else {
-@@ -2672,11 +2688,19 @@ pub(crate) fn unchanged(resource: This, first: u32) -> bool {
+@@ -1869,11 +1885,19 @@ pub(crate) fn unchanged(resource: This, first: u32) -> bool {
  
  /// Where the levels from `first` on of a title texture are: address and
  /// bytes.
@@ -584,95 +596,82 @@ index 00b3c3a..5e99e1e 100644
  
  pub(crate) fn is_staged(resource: This) -> bool {
 diff --git a/scripts/play-foxhound.ps1 b/scripts/play-foxhound.ps1
-index 11a45ee..895d81c 100644
+index 2d3ed3e..6520a68 100644
 --- a/scripts/play-foxhound.ps1
 +++ b/scripts/play-foxhound.ps1
-@@ -120,19 +120,19 @@ $settings = @{
-     # Left off: VICTORY_RELAY=2, as fast as off on an RTX 5070 Ti (26.9 against 27.4 fps, the first cutscene's diner
-     # and the prologue's cell, release, every pipeline warmed) with more frames over 50 ms, and the switch
-     # fxceless/victory-fork #89 found characters' skin missing with on an RTX 5070 Laptop.
--    VICTORY_THIN = '1'; VICTORY_JOIN_PARTS = '8'; VICTORY_RELAY_COPY = '1'; VICTORY_WIDE_BACK = '1'
-+    VICTORY_THIN = '1'; VICTORY_JOIN_PARTS = '16'; VICTORY_JOIN_LISTS = '96'; VICTORY_RELAY_COPY = '1'; VICTORY_WIDE_BACK = '1'
-     VICTORY_CARD_REHASH_RUNS = '1'; VICTORY_JOIN_COPIES = '1'; VICTORY_CARD_STEPS = '2'
-     # Not VICTORY_CARD_AWAKE (a compute job kept running between submissions): slower in the game, 17.4 fps against
-     # 19.0 on an RTX 4070 Ti SUPER, and it held a menu back (#771). -More @{VICTORY_CARD_AWAKE='1'} turns it on.
+@@ -73,17 +73,17 @@ if ($menu['VICTORY_MENU_FG_TYPE'] -in 'auto', 'dlss', 'fsr') { $FgType = $menu['
+ if ($menu['VICTORY_MENU_FPS'] -match '^\d+$' -and [int]$menu['VICTORY_MENU_FPS'] -ge 1 -and [int]$menu['VICTORY_MENU_FPS'] -le 1000) { $fpsWanted = [int]$menu['VICTORY_MENU_FPS'] }
+ $settings = @{
+     # Submission and copy machinery
+-    VICTORY_THIN = '1'; VICTORY_JOIN_PARTS = '8'; VICTORY_RELAY = '2'; VICTORY_RELAY_COPY = '1'; VICTORY_WIDE_BACK = '1'
++    VICTORY_THIN = '1'; VICTORY_JOIN_PARTS = '16'; VICTORY_JOIN_LISTS = '96'; VICTORY_RELAY = '2'; VICTORY_RELAY_COPY = '1'; VICTORY_WIDE_BACK = '1'
+     VICTORY_CARD_REHASH_RUNS = '1'; VICTORY_JOIN_COPIES = '1'; VICTORY_CARD_STEPS = '2'; VICTORY_CARD_AWAKE = '1'
      VICTORY_CARD_BUFFERS_MIN_KB = '64'; VICTORY_INDIRECT_WINDOW = '1'; VICTORY_INDIRECT_BATCH = '2'
 -    VICTORY_UPLOAD_AHEAD = '1'; VICTORY_SHOW_AFTER = '1'; VICTORY_MAP_THREADS = '1'
-+    VICTORY_UPLOAD_AHEAD = '1'; VICTORY_SHOW_AFTER = '1'; VICTORY_MAP_THREADS = '1'; VICTORY_WIDE_THREADS = '4'; VICTORY_LAND_THREADS = '4'; VICTORY_LAND_SKIP = '1'
++    VICTORY_UPLOAD_AHEAD = '1'; VICTORY_SHOW_AFTER = '1'; VICTORY_MAP_THREADS = '1'; VICTORY_PASSES_HOT = '0'; VICTORY_HELPER_PRIORITY = '1'; VICTORY_WIDE_THREADS = '4'; VICTORY_LAND_THREADS = '4'; VICTORY_LAND_SKIP = '1'
      # Shader writes into big write-combined copies stay on the card (-5 ms a frame)
      VICTORY_WC_NO_BACK = '1'; VICTORY_WC_NO_BACK_MIN_KB = '1024'
      # The title's page-mapping copies kept without Windows views (no cutscene freezes at scene cuts)
      VICTORY_SOFT_VIEWS = 'copies'
-     # Textures: pool with no blocks made ahead, 32 ms a pass, no catch-up; auto selects on-demand levels for <=8 GiB budgets
+     # Textures: pool with no blocks made ahead, 16 ms a pass, no catch-up, levels not on demand (sharp)
      VICTORY_TEXTURE_POOL = '1'; VICTORY_RIPE_BLOCKS = '0'; VICTORY_TEXTURE_NO_WAIT = '1'; VICTORY_TEXTURE_CATCHUP = '0'
--    VICTORY_TEXTURE_STAGE_MS = '32'; VICTORY_LEVELS_ON_DEMAND = 'auto'
-+    VICTORY_TEXTURE_STAGE_MS = '32'; VICTORY_LEVELS_ON_DEMAND = '0'; VICTORY_MIP_BIAS = '1'
-     # VICTORY_POOL_SMALL at its default (textures of 64 KiB and less at 4 KiB multiples in the pool): the 64 KiB
-     # placement was for device losses on an AMD card. On the RTX 5070 Ti the same ~18,000 textures took 1.52 GB
-     # instead of 2.24 and the pool's blocks 2.8 GB instead of 3.9; no device loss in six minutes.
-@@ -144,7 +144,7 @@ $settings = @{
-     VICTORY_HEAP_SYNC_AT_SUBMIT = '1'
-     # A frame's texture passes within 8 ms together; helpers woken at each submission's start (foxhound 0.2.0-pre.4,
-     # from its PR #13); the layer's threads a frame waits for above normal priority (foxhound 0.2.0-pre.3). As `victory play`.
--    VICTORY_TEXSPK_PASS_MS = '8'; VICTORY_PASSES_HOT = '1'; VICTORY_HELPER_PRIORITY = '1'
-+    VICTORY_TEXSPK_PASS_MS = '8'; VICTORY_PASSES_HOT = '0'; VICTORY_HELPER_PRIORITY = '1'
-     # Light without the title's ray tracing: an estimate of indirect light and of reflections
-     VICTORY_AMBIENT = '0.8'; VICTORY_AMBIENT_AIR = '1.5'; VICTORY_AMBIENT_SPECULAR = '1'
-     # Pixel programs keep the console's early depth test
-@@ -177,6 +177,7 @@ if (-not $SeriesS) {
+-    VICTORY_TEXTURE_STAGE_MS = '16'; VICTORY_LEVELS_ON_DEMAND = '0'
++    VICTORY_TEXTURE_STAGE_MS = '16'; VICTORY_LEVELS_ON_DEMAND = '0'; VICTORY_MIP_BIAS = '1'
+     VICTORY_PRELUDE_UPLOADS = '1'; VICTORY_SHOW_NEW_LATER = '1'; VICTORY_POOL_SMALL = '0'; VICTORY_TABLED_REREAD = '1'
+     VICTORY_QUEUE_HOST_TEXTURES = '0'
+     # Descriptor heaps' records
+@@ -106,6 +106,7 @@ if (-not $SeriesS) {
      if ($Res -eq '1440') { $settings.VICTORY_NATIVE_1440P = '1' }
      elseif ($Res -eq '1080to1440') { $settings.VICTORY_RENDER_1080P = '1' }
  }
 +else { $settings.VICTORY_CARD_ROOM_FOR_TARGETS_MB = '1280' }
- # Where victory.exe keeps NVIDIA's and AMD's files (its get-dlss and get-fsr, and its first start): VICTORY_HOME,
- # else %LOCALAPPDATA%\victory. Looked in after this repository's own folders, as victory.exe looks there before
- # its own: without it, a PC set up with victory.exe ran this launcher without DLSS and said so only in this
-@@ -199,7 +200,7 @@ if ($Dlss -ne 'off') {
+ if ($Dlss -ne 'off') {
+     # NVIDIA's files: where VICTORY_STREAMLINE_DIR says, else where Get-NVIDIA-DLSS.cmd puts them.
+     $sl = if ($env:VICTORY_STREAMLINE_DIR) { $env:VICTORY_STREAMLINE_DIR } else { Join-Path $repo 'nvidia-sdk\Streamline\bin\x64' }
+@@ -116,7 +117,7 @@ if ($Dlss -ne 'off') {
+         # Frame generation takes 1.5 to 2 GB of the card's memory, which the layer otherwise fills with textures up
          # to nine tenths of its budget (on a 12 GB card it then ran out: no generated frames). On from the start, it
          # is left a fifth of the budget; ready but off, a little less is held back.
-         if ($settings.VICTORY_FRAMEGEN -eq '1') {
--            $settings.VICTORY_TEXTURE_ROOM_PERCENT = if ($FrameGen -and $timesWanted -gt 2) { '74' } elseif ($FrameGen) { '80' } else { '86' }
-+            $settings.VICTORY_TEXTURE_ROOM_PERCENT = if ($FrameGen -and $timesWanted -gt 2) { '74' } elseif ($FrameGen) { '85' } else { '88' }
-             # (held back only when a frame-generation backend was made available on this adapter)
-             $settings.VICTORY_FRAMEGEN_ROOM_RESERVE = '1'
-         }
-@@ -228,7 +229,7 @@ if ($FgType -ne 'dlss' -and ($FrameGen -or ($FrameGenReady -and -not $NoFrameGen
+-        if ($settings.VICTORY_FRAMEGEN -eq '1') { $settings.VICTORY_TEXTURE_ROOM_PERCENT = if ($FrameGen) { '80' } else { '86' } }
++        if ($settings.VICTORY_FRAMEGEN -eq '1') { $settings.VICTORY_TEXTURE_ROOM_PERCENT = if ($FrameGen) { '85' } else { '88' } }
+     } else {
+         Write-Host "No NVIDIA files in ${sl}: running without DLSS and frame generation. Get-NVIDIA-DLSS.cmd in the"
+         Write-Host "repository folder fetches them from NVIDIA once (about 70 MB); VICTORY_STREAMLINE_DIR names another folder."
+@@ -136,7 +137,7 @@ if ($FgType -ne 'dlss' -and ($FrameGen -or ($FrameGenReady -and -not $NoFrameGen
+     }
      if ($FgType -eq 'fsr') { $settings.Remove('VICTORY_FRAMEGEN') }
      if (-not $settings.VICTORY_FRAMEGEN_X) { $settings.VICTORY_FRAMEGEN_X = if ($FrameGen) { [string]$timesWanted } else { '0' } }
-     if (-not $settings.VICTORY_TEXTURE_ROOM_PERCENT) {
--        $settings.VICTORY_TEXTURE_ROOM_PERCENT = if ($FrameGen) { '80' } else { '86' }
-+        $settings.VICTORY_TEXTURE_ROOM_PERCENT = if ($FrameGen) { '85' } else { '88' }
-         $settings.VICTORY_FRAMEGEN_ROOM_RESERVE = '1'
-     }
+-    if (-not $settings.VICTORY_TEXTURE_ROOM_PERCENT) { $settings.VICTORY_TEXTURE_ROOM_PERCENT = if ($FrameGen) { '80' } else { '86' } }
++    if (-not $settings.VICTORY_TEXTURE_ROOM_PERCENT) { $settings.VICTORY_TEXTURE_ROOM_PERCENT = if ($FrameGen) { '85' } else { '88' } }
  }
-@@ -365,7 +366,7 @@ if ($env:GTA6_ADA_MFG -eq '1') {
- # Switches left over in this window are cleared; path settings and the card stay, as the launcher's KEPT
- # keeps them (apps\victory\src\play.rs; victory.toml gives the paths otherwise). Cleared, VICTORY_HOME sent
- # the preload's and the game's caches to %LOCALAPPDATA% (#751).
--$paths = 'VICTORY_MENU_PAD', 'VICTORY_HOME', 'VICTORY_ADAPTER', 'VICTORY_CONFIG', 'VICTORY_GAME_DIR', 'VICTORY_CACHE_DIR', 'VICTORY_DATA_DIR', 'VICTORY_STREAMLINE_DIR', 'VICTORY_FIDELITYFX_DIR', 'VICTORY_LOG'
-+$paths = 'VICTORY_MENU_PAD', 'VICTORY_HOME', 'VICTORY_ADAPTER', 'VICTORY_CONFIG', 'VICTORY_GAME_DIR', 'VICTORY_CACHE_DIR', 'VICTORY_DATA_DIR', 'VICTORY_STREAMLINE_DIR', 'VICTORY_FIDELITYFX_DIR', 'VICTORY_LOG', 'VICTORY_WARM_JOBS'
+ if ($fpsWanted -gt 0) { $settings.VICTORY_FRAME_INTERVAL_US = [string][int][math]::Round(1000000 / $fpsWanted) }
+ foreach ($k in $menu.Keys) {
+@@ -171,7 +172,7 @@ if (-not (Test-Path $victory)) {
+ }
+ if (-not (Test-Path -LiteralPath $Exe)) { Write-Host "No $Exe."; return }
+ # Switches left over in this window are cleared; path settings stay (victory.toml gives them otherwise).
+-$paths = 'VICTORY_CONFIG', 'VICTORY_GAME_DIR', 'VICTORY_CACHE_DIR', 'VICTORY_DATA_DIR', 'VICTORY_STREAMLINE_DIR', 'VICTORY_FIDELITYFX_DIR'
++$paths = 'VICTORY_CONFIG', 'VICTORY_GAME_DIR', 'VICTORY_CACHE_DIR', 'VICTORY_DATA_DIR', 'VICTORY_STREAMLINE_DIR', 'VICTORY_FIDELITYFX_DIR', 'VICTORY_WARM_JOBS'
  Get-ChildItem Env:VICTORY_* -ErrorAction SilentlyContinue | Where-Object { $_.Name -notin $paths } | ForEach-Object { Remove-Item "Env:$($_.Name)" }
  foreach ($k in $settings.Keys) { Set-Item "Env:$k" $settings[$k] }
  
-@@ -396,9 +397,20 @@ try {
-                 -StateFile (Join-Path $env:LOCALAPPDATA 'victory\preload-last.txt')
-         }
+@@ -187,7 +188,18 @@ try {
+         Write-Host 'Preloading shaders before the game starts. This takes a while (see the lines below).'
+         $began = Get-Date
          # (Split-Path -LiteralPath with -Parent: no such parameter set in Windows PowerShell 5.1.)
--        & $victory preload ([IO.Path]::GetDirectoryName($Exe)) 2>&1 | ForEach-Object {
+-        & $victory preload ([IO.Path]::GetDirectoryName($Exe)) 2>&1 | ForEach-Object { $line = "$_"; $writer.WriteLine("# preload: $line"); $line }
 +        $hadWarmJobs = Test-Path Env:VICTORY_WARM_JOBS
 +        $prevWarmJobs = $env:VICTORY_WARM_JOBS
 +        if ([string]::IsNullOrWhiteSpace($env:VICTORY_WARM_JOBS)) {
 +            $env:VICTORY_WARM_JOBS = [string][Math]::Max([Environment]::ProcessorCount - 2, 1)
 +        }
 +        try {
-+            & $victory preload ([IO.Path]::GetDirectoryName($Exe)) 2>&1 | ForEach-Object {
-             $line = "$_"; $writer.WriteLine("# preload: $line"); Update-PreloadWindow $preloadWindow $line; $line
-         }
++            & $victory preload ([IO.Path]::GetDirectoryName($Exe)) 2>&1 | ForEach-Object { $line = "$_"; $writer.WriteLine("# preload: $line"); $line }
 +        }
 +        finally {
 +            if ($hadWarmJobs) { $env:VICTORY_WARM_JOBS = $prevWarmJobs }
 +            else { Remove-Item Env:VICTORY_WARM_JOBS -ErrorAction SilentlyContinue }
 +        }
-         $code = $LASTEXITCODE
-         $minutes = ((Get-Date) - $began).TotalMinutes
-         $how = if ($preloadWindow -and $preloadWindow.Skipped) { 'skipped (what it did is kept)' } elseif ($code -eq 0) { 'done' } else { "ended with code $code" }
+         $how = if ($LASTEXITCODE -eq 0) { 'done' } else { "ended with code $LASTEXITCODE" }
+         $said = 'Preload {0} after {1:N1} min. Starting the game.' -f $how, ((Get-Date) - $began).TotalMinutes
+         $writer.WriteLine("# $said"); Write-Host $said
